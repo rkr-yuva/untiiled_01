@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+
+# Secrets & local settings
+.env
+*.local.json
+
+# Logs / IDE / OS
+*.log
+.pytest_cache/
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini

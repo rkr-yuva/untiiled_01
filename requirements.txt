@@ -1,0 +1,22 @@
+# Core Gemini Live Interactions API SDK (v1beta typed schemas require >=3.11.0)
+google-genai>=3.11.0
+
+# Windows-first floating UI and click-through transparent overlay HUD
+PySide6>=6.7.0
+
+# Fast screen capture & image encoding
+mss>=9.0.1
+Pillow>=10.0.0
+
+# Real mouse/keyboard automation, clipboard Unicode typing & global hotkeys
+pyautogui>=0.9.54
+pynput>=1.7.7
+pyperclip>=1.9.0
+
+# Optional real-time microphone input (16 kHz PCM) & voice output (24 kHz PCM)
+sounddevice>=0.4.7
+numpy>=1.26.0
+
+# Configuration & .env support
+pydantic>=2.7.0
+python-dotenv>=1.0.1

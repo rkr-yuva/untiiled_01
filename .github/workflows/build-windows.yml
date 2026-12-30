@@ -1,0 +1,117 @@
+name: Build Windows Installer
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    env:
+      VERSION: "0.1.0"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller pytest
+          pip install -e . --no-deps
+
+      - name: Run unit tests on Windows
+        shell: pwsh
+        run: pytest -v
+
+      - name: Build Glide.exe bundle with PyInstaller
+        shell: pwsh
+        run: pyinstaller --noconfirm glide.spec
+
+      - name: Smoke-test frozen Glide.exe
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath "dist\Glide\Glide.exe" -ArgumentList "--check" -PassThru -Wait
+          if ($proc.ExitCode -ne 0) {
+            throw "Glide.exe --check exited with code $($proc.ExitCode)"
+          }
+          Write-Host "Glide.exe --check exited cleanly (0)"
+
+      - name: Build GlideSetup.exe installer with Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            $candidate = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            if (Test-Path $candidate) {
+              $isccPath = $candidate
+            } else {
+              choco install innosetup -y --no-progress
+              $isccPath = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            }
+          } else {
+            $isccPath = $iscc.Source
+          }
+          & $isccPath "installer\glide.iss"
+          if (-not (Test-Path "dist\installer\GlideSetup-v$env:VERSION.exe")) {
+            throw "Installer EXE was not created!"
+          }
+          Get-Item "dist\installer\GlideSetup-v$env:VERSION.exe" | Select-Object Name, Length
+
+      - name: Create portable zip archive
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist\Glide" -DestinationPath "dist\Glide-v$env:VERSION-portable.zip" -Force
+          Get-Item "dist\Glide-v$env:VERSION-portable.zip" | Select-Object Name, Length
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: glide-windows-v0.1.0
+          path: |
+            dist/installer/GlideSetup-v0.1.0.exe
+            dist/Glide-v0.1.0-portable.zip
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = if ($env:GITHUB_REF -like "refs/tags/v*") { $env:GITHUB_REF_NAME } else { "v$env:VERSION" }
+          $installer = "dist\installer\GlideSetup-v$env:VERSION.exe"
+          $portable = "dist\Glide-v$env:VERSION-portable.zip"
+          $notesFile = Join-Path $env:RUNNER_TEMP "glide_release_notes.md"
+          @(
+            "## Glide $tag (Windows x64)"
+            ""
+            "- **Installer (recommended):** Download ``GlideSetup-v$env:VERSION.exe`` and run it (installs per-user under ``%LOCALAPPDATA%\Programs\Glide``, no Admin prompt required)."
+            "- **Portable:** Download ``Glide-v$env:VERSION-portable.zip``, extract it, and run ``Glide\Glide.exe``."
+            ""
+            "> Note: This binary is unsigned, so Windows SmartScreen may show a warning on first launch (*More info -> Run anyway*). Settings and ``.env`` are saved under ``%APPDATA%\Glide\.env``."
+          ) | Set-Content -Path $notesFile -Encoding utf8
+
+          $ErrorActionPreference = "Continue"
+          gh release view $tag *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+
+          if ($exists) {
+            gh release upload $tag $installer $portable --clobber
+            gh release edit $tag --notes-file $notesFile
+          } else {
+            gh release create $tag $installer $portable --title "Glide $tag (Windows)" --notes-file $notesFile
+          }
